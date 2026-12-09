@@ -60,6 +60,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useUserPermissions } from "@/hooks/useUserPermissions";
 const AiSystemDoctor = lazy(() => import("@/components/Dashboard/AiSystemDoctor"));
 const SystemTests = lazy(() => import("@/components/Dashboard/SystemTests"));
+const SecurityScanner = lazy(() => import("@/components/Dashboard/SecurityScanner"));
 const InterviewScheduler = lazy(() => import("@/components/Dashboard/InterviewScheduler"));
 const InterviewScorecards = lazy(() => import("@/components/Dashboard/InterviewScorecards"));
 const OfferLetters = lazy(() => import("@/components/Dashboard/OfferLetters"));
@@ -764,6 +765,7 @@ const DashboardPage = () => {
   if (tabAllowed("tab.auditlog")) systemItems.push({ value: "auditlog", label: lang === "ar" ? "سجل النظام" : "System Log", icon: Shield });
   if (isAdmin) systemItems.push({ value: "system_health", label: lang === "ar" ? "صحة النظام" : "System Health", icon: Activity });
   if (isAdmin) systemItems.push({ value: "system_tests", label: lang === "ar" ? "اختبارات النظام" : "System Tests", icon: FlaskConical });
+  if (isAdmin) systemItems.push({ value: "security_scanner", label: lang === "ar" ? "فاحص الأمان" : "Security Scanner", icon: ShieldCheck });
   if (isAdmin) systemItems.push({ value: "gdpr_tools", label: lang === "ar" ? "الخصوصية والامتثال" : "Privacy & Compliance", icon: ShieldCheck });
   if (isAdmin) systemItems.push({ value: "integrations", label: lang === "ar" ? "التكاملات والـ Webhooks" : "Integrations", icon: Plug });
   if (tabAllowed("tab.trash")) systemItems.push({ value: "trash", label: lang === "ar" ? "سلة المحذوفات" : "Trash", icon: Trash2 });
@@ -1487,6 +1489,9 @@ const DashboardPage = () => {
             <SystemHealth />
           </TabsContent>
 
+          <TabsContent value="security_scanner">
+            <SecurityScanner />
+          </TabsContent>
           <TabsContent value="system_tests">
             <SystemTests lang={lang} />
           </TabsContent>

@@ -146,6 +146,14 @@ export const queryKeys = {
     all: ["errorLog"] as const,
     list: (filters?: Record<string, unknown>) => ["errorLog", "list", filters ?? {}] as const,
   },
+  securityScanner: {
+    all: ["securityScanner"] as const,
+    settings: () => ["securityScanner", "settings"] as const,
+    scans: () => ["securityScanner", "scans"] as const,
+    findings: (scanId: string) => ["securityScanner", "findings", scanId] as const,
+    fixLog: () => ["securityScanner", "fixLog"] as const,
+    codeAudit: () => ["securityScanner", "codeAudit"] as const,
+  },
   systemHealth: {
     usage: () => ["systemHealth", "usage"] as const,
   },

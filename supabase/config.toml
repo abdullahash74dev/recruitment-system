@@ -65,3 +65,9 @@ verify_jwt = false
 
 [functions.talent-exchange-consent]
 verify_jwt = false
+
+# Called hourly by pg_cron (x-cron-secret) and by admins from the dashboard;
+# the function verifies either the cron secret or the caller's admin role
+# (through the caller's own session, so the server-side 2FA rule applies).
+[functions.security-scanner]
+verify_jwt = false
