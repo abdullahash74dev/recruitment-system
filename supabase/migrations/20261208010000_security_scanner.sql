@@ -140,7 +140,7 @@ ON CONFLICT (kind, name) DO NOTHING;
 -- items fixed from the UI; a new code audit replaces them.
 CREATE TABLE IF NOT EXISTS public.security_code_audit_items (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  check_number integer NOT NULL CHECK (check_number BETWEEN 1 AND 25),
+  check_number integer NOT NULL CHECK (check_number BETWEEN 1 AND 40),
   status text NOT NULL CHECK (status IN ('pass', 'fail', 'na', 'unverified', 'fixed')),
   severity text CHECK (severity IN ('critical', 'high', 'medium', 'low')),
   title_ar text NOT NULL,
@@ -353,7 +353,7 @@ BEGIN
       AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))
   LOOP
     findings := findings || public.security_finding_json(
-      'definer_function_exposed', 8, 'database',
+      'definer_function_exposed', 26, 'database',
       CASE WHEN r.anon_exec THEN 'high' ELSE 'medium' END,
       r.signature,
       'دالة بصلاحيات مرتفعة متاحة من المتصفح: ' || r.proname,
@@ -404,7 +404,7 @@ BEGIN
       AND (has_table_privilege('anon', c.oid, 'SELECT') OR has_table_privilege('authenticated', c.oid, 'SELECT'))
   LOOP
     findings := findings || public.security_finding_json(
-      'view_bypasses_rls', 10, 'database',
+      'view_bypasses_rls', 26, 'database',
       CASE WHEN r.anon_select THEN 'high' ELSE 'medium' END,
       r.relname,
       'عرض (View) يتجاوز قواعد الحماية: ' || r.relname,
@@ -431,7 +431,7 @@ BEGIN
         CONTINUE;
       ELSIF r.id IN ('resumes', 'applicant-attachments', 'backups') OR r.id ~* '(resume|backup|private|document|attach)' THEN
         findings := findings || public.security_finding_json(
-          'bucket_public_sensitive', 18, 'storage', 'critical', r.id,
+          'bucket_public_sensitive', 28, 'storage', 'critical', r.id,
           'مستودع ملفات حساس مفتوح للعامة: ' || r.id,
           'Sensitive storage bucket is public: ' || r.id,
           'المستودع معلَّم كعام، فكل ملف فيه يُفتح برابط مباشر بدون تسجيل دخول.',
@@ -443,7 +443,7 @@ BEGIN
         );
       ELSE
         findings := findings || public.security_finding_json(
-          'bucket_public_unreviewed', 18, 'storage', 'low', r.id,
+          'bucket_public_unreviewed', 28, 'storage', 'low', r.id,
           'مستودع ملفات عام غير مراجَع: ' || r.id,
           'Unreviewed public bucket: ' || r.id,
           'المستودع عام وغير موجود في قائمة المستودعات العامة المقصودة.',
@@ -464,7 +464,7 @@ BEGIN
     SELECT bool_or(two_factor_enabled) INTO v_bool FROM public.site_settings;
     IF NOT coalesce(v_bool, false) THEN
       findings := findings || public.security_finding_json(
-        'two_factor_disabled', 7, 'accounts', 'medium', 'site_settings',
+        'two_factor_disabled', 30, 'accounts', 'medium', 'site_settings',
         'التحقق بخطوتين للإدارة غير مفعّل',
         'Admin two-factor authentication is off',
         'دخول لوحة الإدارة يكتفي بكلمة السر.',
@@ -491,7 +491,7 @@ BEGIN
       HAVING u.last_sign_in_at IS NULL OR u.last_sign_in_at < now() - interval '90 days'
     LOOP
       findings := findings || public.security_finding_json(
-        'stale_staff_account', 8, 'accounts',
+        'stale_staff_account', 30, 'accounts',
         CASE WHEN 'admin' = ANY (r.roles) THEN 'medium' ELSE 'low' END,
         r.id::text,
         'حساب موظف نشط لم يُستخدم منذ مدة: ' || coalesce(r.email, r.id::text),
@@ -513,7 +513,7 @@ BEGIN
     WHERE ur.role = 'admin'::app_role AND coalesce(p.is_active, true);
     IF v_count > 5 THEN
       findings := findings || public.security_finding_json(
-        'too_many_admins', 8, 'accounts', 'low', 'admin_count',
+        'too_many_admins', 30, 'accounts', 'low', 'admin_count',
         'عدد المدراء كبير (' || v_count || ')',
         'Many admin accounts (' || v_count || ')',
         'كل مدير يملك صلاحية كاملة على كل البيانات.',
@@ -532,7 +532,7 @@ BEGIN
     SELECT value INTO v_text FROM public.app_secrets WHERE key = 'cron_shared_secret';
     IF v_text IS NULL OR length(v_text) < 32 THEN
       findings := findings || public.security_finding_json(
-        'cron_secret_weak', 22, 'secrets',
+        'cron_secret_weak', 29, 'secrets',
         CASE WHEN v_text IS NULL THEN 'high' ELSE 'medium' END,
         'cron_shared_secret',
         CASE WHEN v_text IS NULL THEN 'المفتاح السري للمهام المجدولة غير موجود' ELSE 'المفتاح السري للمهام المجدولة قصير' END,
@@ -575,7 +575,7 @@ BEGIN
       GROUP BY j.jobname
     LOOP
       findings := findings || public.security_finding_json(
-        'cron_job_failing', 25, 'resilience', 'medium', r.jobname,
+        'cron_job_failing', 33, 'resilience', 'medium', r.jobname,
         'مهمة مجدولة تفشل: ' || r.jobname,
         'Scheduled job failing: ' || r.jobname,
         'فشلت ' || r.failures || ' مرة خلال آخر 48 ساعة.',
@@ -596,7 +596,7 @@ BEGIN
       EXECUTE 'SELECT max(created_at) FROM public.backup_runs WHERE status = ''success''' INTO v_ts;
       IF v_ts IS NULL OR v_ts < now() - interval '48 hours' THEN
         findings := findings || public.security_finding_json(
-          'backup_stale', NULL, 'resilience', 'high', 'backup_runs',
+          'backup_stale', 31, 'resilience', 'high', 'backup_runs',
           'لا توجد نسخة احتياطية حديثة',
           'No recent successful backup',
           CASE WHEN v_ts IS NULL THEN 'لا توجد أي نسخة احتياطية ناجحة مسجلة.'
@@ -633,7 +633,7 @@ BEGIN
       EXECUTE 'SELECT count(*) FROM public.audit_log WHERE occurred_at < now() - interval ''365 days''' INTO v_count;
       IF v_count > 0 THEN
         findings := findings || public.security_finding_json(
-          'audit_retention_exceeded', 25, 'privacy', 'medium', 'audit_log',
+          'audit_retention_exceeded', 38, 'privacy', 'medium', 'audit_log',
           'سجل التدقيق يحتفظ ببيانات أقدم من سنة (' || v_count || ' سجل)',
           'Audit log retains data beyond 1 year',
           'سجل التدقيق يحفظ نسخاً كاملة من بيانات المتقدمين عند كل تعديل، ومدة الاحتفاظ المحددة سنة.',
@@ -655,7 +655,7 @@ BEGIN
       EXECUTE 'SELECT count(*) FROM public.error_log WHERE severity IN (''error'', ''critical'') AND created_at > now() - interval ''24 hours''' INTO v_count;
       IF v_count >= 50 THEN
         findings := findings || public.security_finding_json(
-          'error_spike', 25, 'resilience', CASE WHEN v_count >= 500 THEN 'high' ELSE 'low' END, 'error_log',
+          'error_spike', 32, 'resilience', CASE WHEN v_count >= 500 THEN 'high' ELSE 'low' END, 'error_log',
           'أخطاء كثيرة في الموقع (' || v_count || ' خلال 24 ساعة)',
           'Error spike',
           'عدد غير طبيعي من الأخطاء المسجلة.',
@@ -675,7 +675,7 @@ BEGIN
     SELECT e.extname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE n.nspname = 'public'
   LOOP
     findings := findings || public.security_finding_json(
-      'extension_in_public', 10, 'database', 'low', r.extname,
+      'extension_in_public', 26, 'database', 'low', r.extname,
       'إضافة قاعدة بيانات مثبتة في المخطط العام: ' || r.extname,
       'Extension installed in public schema: ' || r.extname,
       'دوال الإضافة تصبح ظاهرة عبر واجهة البيانات العامة.',
@@ -703,7 +703,7 @@ BEGIN
         AND t.tgname LIKE '%consent%'
     ) THEN
       findings := findings || public.security_finding_json(
-        'talent_consent_self_confirm', 9, 'business_logic', 'medium', r.tablename || '/' || r.policyname,
+        'talent_consent_self_confirm', 35, 'business_logic', 'medium', r.tablename || '/' || r.policyname,
         'الشركة تقدر تعتمد موافقة الموظف بنفسها في سوق الكفاءات',
         'Client can self-confirm employee consent',
         'سياسة "' || r.policyname || '" تسمح للشركة بتعديل حالة الإعلان والموافقة مباشرة.',
@@ -724,7 +724,7 @@ BEGIN
       AND coalesce(p.with_check, '') NOT LIKE '%status%'
   LOOP
     findings := findings || public.security_finding_json(
-      'hr_form_self_approve', 12, 'business_logic', 'medium', 'hr_form_submissions/' || r.policyname,
+      'hr_form_self_approve', 35, 'business_logic', 'medium', 'hr_form_submissions/' || r.policyname,
       'الموظف يقدر يعتمد نموذجه الإداري بنفسه',
       'Requester can self-approve HR forms',
       'سياسة "' || r.policyname || '" لا تقيّد الحالة الجديدة للطلب.',
@@ -875,7 +875,7 @@ GRANT EXECUTE ON FUNCTION public.apply_security_fix(text, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.revert_security_fix(text, text, text) TO service_role;
 
 -- ---------------------------------------------------------------------------
--- Seed: the 2026-12-08 code audit (25 checks)
+-- Seed: the 2026-12-08 code audit (40 checks)
 -- ---------------------------------------------------------------------------
 INSERT INTO public.security_code_audit_items (check_number, status, severity, title_ar, location, impact_ar, fix_ar, audited_at)
 SELECT * FROM (VALUES
@@ -888,7 +888,7 @@ SELECT * FROM (VALUES
   (7, 'fail', 'medium', 'أي شخص يقدر يعدّل طلب متقدم بمعرفة اسمه وإيميله وجواله', 'supabase/migrations/20261009010000_launch_hardening.sql:116', 'تبديل السيرة الذاتية أو بيانات متقدم آخر.', 'طلب تأكيد عبر رابط إيميل قبل التعديل.', DATE '2026-12-08'),
   (8, 'fail', 'high', 'الدوال الخلفية للإدارة لا تفرض التحقق بخطوتين', 'supabase/functions/manage-user/index.ts:50', 'كلمة سر مسرّبة تكفي لإنشاء مدير جديد أو استرجاع نسخة.', 'فحص الدور والتحقق بخطوتين بتوكن المستخدم نفسه في كل دالة إدارية.', DATE '2026-12-08'),
   (9, 'fail', 'medium', 'الشركة تعتمد موافقة الموظف بنفسها في سوق الكفاءات', 'supabase/migrations/20260930010000_talent_exchange.sql:66', 'بيع بيانات موظف بدون موافقته.', 'السماح للشركة بالمسودة فقط وتغيير الموافقة من رابط الموظف.', DATE '2026-12-08'),
-  (10, 'fail', 'high', 'دوال داخلية (منها الاسترجاع من النسخة الاحتياطية) قد تكون متاحة من المتصفح، وعرض الكفاءات يتجاوز RLS', 'supabase/migrations/20260623100000_*.sql:145', 'مسح أو تعديل الجداول من أي زائر إن كانت الصلاحية باقية.', 'سحب صلاحية التنفيذ من anon و authenticated (الفاحص الحي يكشفها ويصلحها بضغطة).', DATE '2026-12-08'),
+  (10, 'fail', 'medium', 'عرض الكفاءات المجهّلة يتجاوز RLS ومتاح لكل مستخدم مسجّل', 'supabase/migrations/20260930010000_talent_exchange.sql:93', 'رواتب ومواقع وأسباب استغناء تظهر لأي حساب مسجّل.', 'حصر العرض على العملاء المشتركين وسحب الصلاحية من الزوار.', DATE '2026-12-08'),
   (11, 'fail', 'medium', 'ملف المتقدم يظهر للعميل ببيانات ومستندات قبل الكشف المدفوع', 'supabase/functions/client-applicant-profile/index.ts:32', 'تجاوز الدفع بقراءة المستندات.', 'إخفاء المستندات والبيانات الشخصية حتى الكشف.', DATE '2026-12-08'),
   (12, 'fail', 'medium', 'اعتماد النماذج الإدارية ذاتياً، وتعديل حقل "نشط" في الملف الشخصي', 'supabase/migrations/20260805010000_*.sql:203', 'تجاوز سلسلة الاعتماد.', 'تقييد الحالة المسموحة لصاحب الطلب.', DATE '2026-12-08'),
   (13, 'pass', NULL, 'لا توجد حسابات أو مسارات تجريبية', NULL, NULL, NULL, DATE '2026-12-08'),
@@ -903,7 +903,22 @@ SELECT * FROM (VALUES
   (22, 'pass', NULL, 'لا مفاتيح سرية في الكود ولا في المتصفح', NULL, NULL, NULL, DATE '2026-12-08'),
   (23, 'pass', NULL, 'ملفات .env خارج git ولا أسرار في التاريخ', NULL, NULL, NULL, DATE '2026-12-08'),
   (24, 'fail', 'medium', 'مكتبات فيها ثغرات معروفة (xlsx، react-router-dom)', 'package.json', 'ملف إكسل مُعدّ خصيصاً يعطل الصفحة.', 'تحديث المكتبات واستبدال xlsx بالنسخة الرسمية الأحدث.', DATE '2026-12-08'),
-  (25, 'fail', 'medium', 'رسائل خطأ داخلية تصل للمستخدم، وروابط سرية وبيانات شخصية تبقى في السجلات', 'src/lib/errorLog.ts:52', 'رسم خريطة القاعدة أو تسريب روابط سرية.', 'رسائل عامة، وحفظ المسار بدون رموز، وحذف مجدول للسجلات.', DATE '2026-12-08')
+  (25, 'fail', 'low', 'رسائل خطأ داخلية من قاعدة البيانات تصل للمستخدم', 'supabase/functions/talent-exchange-consent/index.ts:31', 'المهاجم يعرف أسماء الجداول والأعمدة.', 'رسالة عامة للمستخدم والتفاصيل في سجلات الخادم.', DATE '2026-12-08'),
+  (26, 'unverified', 'high', 'دوال داخلية (منها restore_from_backup) قد تكون متاحة للزوار بسبب الصلاحيات الافتراضية في Supabase', 'supabase/migrations/20260623100000_*.sql:145', 'مسح أو تعديل الجداول من أي زائر إن كانت الصلاحية باقية.', 'الفاحص الحي يكشفها ويصلحها بضغطة.', DATE '2026-12-08'),
+  (27, 'unverified', 'medium', 'إعدادات الدخول في لوحة Supabase (التسجيل العام، SMTP خاص، طول كلمة السر)', 'لوحة Supabase ← Authentication', 'حسابات تُنشأ من أي شخص، أو رموز تحقق لا تصل.', 'الفاحص الحي يفحص التسجيل العام؛ اضبط SMTP خاص عبر Resend.', DATE '2026-12-08'),
+  (28, 'fail', 'low', 'مستودع ad-assets يمكن استعراض محتوياته، ولا حدود أنواع وأحجام على المستودعات العامة', 'supabase/migrations/20260421144759_*.sql:5', 'معرفة أسماء كل الملفات المرفوعة.', 'حصر الاستعراض بالمدراء وضبط allowed_mime_types و file_size_limit.', DATE '2026-12-08'),
+  (29, 'pass', NULL, 'مفتاح المهام المجدولة يُقرأ وقت التشغيل، ورمز الحذف مشفّر', NULL, NULL, NULL, DATE '2026-12-08'),
+  (30, 'unverified', 'medium', 'عدد المدراء والحسابات المهملة وتفعيل التحقق بخطوتين', NULL, 'حساب مهمل أو بلا تحقق بخطوتين يسهّل الاختراق.', 'الفاحص الحي يتحقق منها في كل فحص.', DATE '2026-12-08'),
+  (31, 'unverified', 'medium', 'النسخ الاحتياطي موجود (داخلي و OneDrive / Google Drive) لكن لم تُجرَّب عملية استرجاع كاملة', NULL, 'اكتشاف أن النسخة لا تعمل وقت الحاجة.', 'تجربة استرجاع كاملة على مشروع تجريبي مرة كل ربع سنة.', DATE '2026-12-08'),
+  (32, 'pass', NULL, 'تنبيهات الأعطال بالإيميل و Slack، وتسجيل أعطال الزوار', NULL, NULL, NULL, DATE '2026-12-08'),
+  (33, 'pass', NULL, 'المهام المجدولة محمية بمفتاح سري', NULL, NULL, NULL, DATE '2026-12-08'),
+  (34, 'fail', 'high', 'خصم الرصيد غير ذري في دوال الكشف', 'supabase/functions/reveal-candidate/index.ts:162', 'كشف عدة مرشحين بخصم رصيد واحد.', 'خصم ذري داخل قاعدة البيانات.', DATE '2026-12-08'),
+  (35, 'fail', 'medium', 'الشركة تعتمد موافقة الموظف بنفسها، والموظف يعتمد نموذجه الإداري بنفسه', 'supabase/migrations/20260930010000_talent_exchange.sql:66', 'بيع بيانات موظف بدون موافقته، وتجاوز سلسلة الاعتماد.', 'تقييد الحالات المسموحة لكل طرف.', DATE '2026-12-08'),
+  (36, 'fail', 'medium', 'لا حد لنصوص الذكاء الاصطناعي، وإيميل التأكيد يتكرر بلا حد', 'supabase/functions/client-ai-job-match/index.ts:217', 'فاتورة ذكاء اصطناعي كبيرة أو استغلال نطاق الإيميل.', 'حد للطول والعدد لكل مستخدم، وإيميل تأكيد واحد لكل طلب.', DATE '2026-12-08'),
+  (37, 'pass', NULL, 'جلب الروابط الخارجية يمنع العناوين الداخلية ويعيد الفحص بعد كل تحويل', NULL, NULL, NULL, DATE '2026-12-08'),
+  (38, 'fail', 'medium', 'مدد الاحتفاظ غير مطبّقة؛ بيانات المتقدمين تبقى في سجل التدقيق وسلة المحذوفات', 'supabase/migrations/20260419123039_*.sql:90', 'بيانات شخصية تبقى بلا نهاية وتكبّر الضرر لو صار تسريب.', 'حذف مجدول حسب مدد الاحتفاظ وإخفاء الحقول الشخصية من السجلات.', DATE '2026-12-08'),
+  (39, 'fail', 'low', 'روابط سرية (تقرير تنفيذي، موافقة موظف) تُحفظ كاملة في سجل الأخطاء', 'src/lib/errorLog.ts:52', 'من يقرأ السجل يستخدم الرابط السري.', 'حفظ مسار الصفحة بدون الرموز.', DATE '2026-12-08'),
+  (40, 'unverified', 'medium', 'مكان استضافة البيانات الشخصية وطلبات أصحاب البيانات وفق نظام حماية البيانات الشخصية (PDPL)', NULL, 'مخالفة نظامية محتملة.', 'مراجعة مستشار قانوني.', DATE '2026-12-08')
 ) AS seed(check_number, status, severity, title_ar, location, impact_ar, fix_ar, audited_at)
 WHERE NOT EXISTS (SELECT 1 FROM public.security_code_audit_items);
 

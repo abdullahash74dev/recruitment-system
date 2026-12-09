@@ -1,5 +1,5 @@
 // Renders the real SecurityScanner dashboard tab against canned Supabase
-// responses and drives the one-click fix, the 25-check grid, the
+// responses and drives the one-click fix, the 40-check grid, the
 // copy-audit-command button and the settings panel through the DOM.
 import { useState } from "react";
 import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
@@ -128,7 +128,7 @@ describe("SecurityScanner tab", () => {
     expect(invoke).toHaveBeenCalledWith("security-scanner", { body: { action: "apply_fix", finding_id: "f1" } });
   });
 
-  it("runs a scan and copies the 25-check code audit command", async () => {
+  it("runs a scan and copies the 40-check audit command", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -138,19 +138,19 @@ describe("SecurityScanner tab", () => {
     await user.click(screen.getByRole("button", { name: /افحص الآن/ }));
     expect(invoke).toHaveBeenCalledWith("security-scanner", { body: { action: "run" } });
 
-    await user.click(screen.getByRole("button", { name: /نسخ أمر فحص الكود/ }));
+    await user.click(screen.getByRole("button", { name: /نسخ أمر الفحص الشامل/ }));
     expect(writeText).toHaveBeenCalledTimes(1);
-    expect(String((writeText.mock.calls[0] as unknown[])[0])).toContain("الفحوصات الـ25");
+    expect(String((writeText.mock.calls[0] as unknown[])[0])).toContain("الفحوصات الـ40");
   });
 
-  it("shows live and code-audit results in the 25-check grid, and the schedule settings", async () => {
+  it("shows live and code-audit results in the 40-check grid, and the schedule settings", async () => {
     const user = userEvent.setup();
     render(<Harness />);
     await screen.findByText("86");
 
-    await user.click(screen.getByRole("tab", { name: /الفحوصات الـ25/ }));
+    await user.click(screen.getByRole("tab", { name: /الفحوصات الـ40/ }));
     const rows = await screen.findAllByRole("row");
-    expect(rows).toHaveLength(26);
+    expect(rows).toHaveLength(41);
     const check8 = rows.find((r) => within(r).queryByText("حماية مسارات الأدمن"))!;
     expect(within(check8).getByText("خطير")).toBeInTheDocument();
     const check19 = rows.find((r) => within(r).queryByText("الحسابات المالية"))!;

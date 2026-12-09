@@ -101,7 +101,7 @@ async function runLiveProbes(siteUrl: string | null): Promise<{ findings: Findin
       const { data, error } = await anon.storage.from(bucket).list("", { limit: 1 });
       if (!error && Array.isArray(data) && data.length > 0) {
         findings.push(finding({
-          check_id: "anon_can_list_bucket", check_number: 18, category: "live_probe", severity: "critical",
+          check_id: "anon_can_list_bucket", check_number: 28, category: "live_probe", severity: "critical",
           object_ref: bucket,
           title_ar: `ملفات مستودع ${bucket} ظاهرة لأي زائر`,
           title_en: `Bucket ${bucket} listable anonymously`,
@@ -121,7 +121,7 @@ async function runLiveProbes(siteUrl: string | null): Promise<{ findings: Findin
         probes.auth_settings = { disable_signup: settings.disable_signup, mailer_autoconfirm: settings.mailer_autoconfirm };
         if (settings.disable_signup === false) {
           findings.push(finding({
-            check_id: "public_signup_enabled", check_number: 8, category: "accounts", severity: "high",
+            check_id: "public_signup_enabled", check_number: 27, category: "accounts", severity: "high",
             object_ref: "auth.disable_signup",
             title_ar: "التسجيل العام مفتوح في Supabase Auth",
             title_en: "Public sign-up is enabled",
@@ -132,7 +132,7 @@ async function runLiveProbes(siteUrl: string | null): Promise<{ findings: Findin
           }));
           if (settings.mailer_autoconfirm === true) {
             findings.push(finding({
-              check_id: "email_autoconfirm", check_number: 8, category: "accounts", severity: "medium",
+              check_id: "email_autoconfirm", check_number: 27, category: "accounts", severity: "medium",
               object_ref: "auth.mailer_autoconfirm",
               title_ar: "الحسابات الجديدة تُفعَّل بدون تأكيد الإيميل",
               title_en: "Email auto-confirm is on",
@@ -166,7 +166,7 @@ async function runLiveProbes(siteUrl: string | null): Promise<{ findings: Findin
   }
   if (!Deno.env.get("RESEND_API_KEY")) {
     findings.push(finding({
-      check_id: "email_not_configured", check_number: 25, category: "configuration", severity: "medium",
+      check_id: "email_not_configured", check_number: 32, category: "configuration", severity: "medium",
       object_ref: "RESEND_API_KEY",
       title_ar: "إرسال الإيميل غير مضبوط في الدوال الخلفية",
       title_en: "Email sending not configured",

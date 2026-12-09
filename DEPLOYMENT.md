@@ -190,6 +190,7 @@ Admin dashboard → System → **Security Scanner** (فاحص الأمان).
   the chosen severity are emailed to admins, posted to the alert webhook and
   shown as a dashboard notification. Optional auto-fix applies only the
   one-click fixes during scheduled scans.
-- **25-check grid** shows the live result next to the latest code audit. The
-  "copy code audit command" button copies the full 25-check audit prompt to run
-  against the source code with an AI coding assistant.
+- **40-check grid** shows the live result next to the latest code audit. The
+  "copy full audit command" button copies `docs/security/SECURITY_AUDIT_PROMPT.md`
+  (40 checks, with a follow-up procedure) to run against this or any other
+  project with an AI coding assistant.

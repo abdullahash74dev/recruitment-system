@@ -24,7 +24,7 @@ import {
   useCodeAuditItemsQuery, useSecurityAcksQuery, useRunSecurityScanMutation, useApplySecurityFixMutation, useRevertSecurityFixMutation,
   useAcknowledgeFindingMutation, useSaveSecuritySettingsMutation, useUpdateCodeAuditItemMutation,
 } from "@/hooks/queries/useSecurityScanner";
-import { SECURITY_AUDIT_PROMPT, SECURITY_CHECK_NAMES, LIVE_COVERED_CHECKS } from "@/lib/securityAuditPrompt";
+import { SECURITY_AUDIT_PROMPT, SECURITY_CHECK_NAMES, SECURITY_CHECK_COUNT, LIVE_COVERED_CHECKS } from "@/lib/securityAuditPrompt";
 
 const SEVERITY_ORDER: ScanSeverity[] = ["critical", "high", "medium", "low", "info"];
 const SEVERITY_LABEL: Record<ScanSeverity, string> = {
@@ -271,8 +271,8 @@ export default function SecurityScanner() {
           <ShieldCheck className="w-5 h-5" /> فاحص الأمان
         </h2>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" className="gap-1" onClick={() => copyText(SECURITY_AUDIT_PROMPT, "أمر فحص الكود الشامل")}>
-            <Sparkles className="w-4 h-4" /> نسخ أمر فحص الكود (25 فحص)
+          <Button variant="outline" size="sm" className="gap-1" onClick={() => copyText(SECURITY_AUDIT_PROMPT, "أمر الفحص الشامل")}>
+            <Sparkles className="w-4 h-4" /> نسخ أمر الفحص الشامل ({SECURITY_CHECK_COUNT} فحص)
           </Button>
           <Button size="sm" className="gap-1" onClick={() => run.mutate()} disabled={run.isPending}>
             <RefreshCw className={`w-4 h-4 ${run.isPending ? "animate-spin" : ""}`} />
@@ -308,7 +308,7 @@ export default function SecurityScanner() {
             </p>
             <p className="text-xs text-muted-foreground">
               الفاحص يقرأ الحالة الفعلية لقاعدة البيانات والإعدادات، ويحاول قراءة البيانات الحساسة كزائر مجهول للتأكد أنها محجوبة.
-              الثغرات اللي ما تظهر إلا في الكود تجدها في تبويب "الفحوصات الـ25" من آخر فحص للكود.
+              الثغرات اللي ما تظهر إلا في الكود تجدها في تبويب "الفحوصات الـ{SECURITY_CHECK_COUNT}" من آخر فحص للكود.
             </p>
           </CardContent>
         </Card>
@@ -317,7 +317,7 @@ export default function SecurityScanner() {
       <Tabs defaultValue="findings">
         <TabsList className="flex flex-wrap h-auto">
           <TabsTrigger value="findings" className="gap-1"><ShieldAlert className="w-4 h-4" /> النتائج</TabsTrigger>
-          <TabsTrigger value="checks" className="gap-1"><ListChecks className="w-4 h-4" /> الفحوصات الـ25</TabsTrigger>
+          <TabsTrigger value="checks" className="gap-1"><ListChecks className="w-4 h-4" /> الفحوصات الـ{SECURITY_CHECK_COUNT}</TabsTrigger>
           <TabsTrigger value="fixes" className="gap-1"><Wrench className="w-4 h-4" /> سجل الإصلاحات</TabsTrigger>
           <TabsTrigger value="history" className="gap-1"><History className="w-4 h-4" /> سجل الفحوصات</TabsTrigger>
           <TabsTrigger value="settings" className="gap-1"><Settings className="w-4 h-4" /> الإعدادات</TabsTrigger>
@@ -362,7 +362,7 @@ export default function SecurityScanner() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {Array.from({ length: 25 }, (_, i) => i + 1).map((n) => {
+                  {Array.from({ length: SECURITY_CHECK_COUNT }, (_, i) => i + 1).map((n) => {
                     const live = liveByCheck.get(n);
                     const code = codeByCheck.get(n);
                     return (
@@ -410,7 +410,7 @@ export default function SecurityScanner() {
             </CardContent>
           </Card>
           <p className="text-xs text-muted-foreground mt-2">
-            لتحديث نتائج الكود: اضغط "نسخ أمر فحص الكود" والصقه في مساعد برمجة يفتح على كود المشروع، ثم حدّث حالة كل فحص هنا بعد الإصلاح.
+            لتحديث نتائج الكود: اضغط "نسخ أمر الفحص الشامل" والصقه في مساعد برمجة يفتح على كود المشروع، ثم حدّث حالة كل فحص هنا بعد الإصلاح.
           </p>
         </TabsContent>
 
