@@ -12,6 +12,7 @@
 
 ## Security
 - `docs/security/SECURITY_AUDIT_PROMPT.md` is the full audit procedure (40 checks). The admin "فاحص الأمان" tab copies this file and its grid uses the same numbering (`src/lib/securityAuditPrompt.ts`).
+- `docs/security/SECURITY_SKILL.md` is the shareable single-file skill: intro, the audit prompt (Part 1, copied verbatim minus its last line), the generic security action plan (Part 2) and templates (Part 3). Edit the prompt file first, then copy it into Part 1; `src/test/securitySkill.test.ts` fails if they drift.
 - Audit findings use stable IDs S-001… in the action plan; when a fix ships, mark it ✅ and update `security_code_audit_items` status via a migration if the seeded row changes.
 - RLS policies must call row-independent helpers as `(SELECT has_role(auth.uid(), ...))`, never per-row. A per-row helper call on `applicants` (100k+ rows) causes statement timeouts.
 - SECURITY DEFINER functions: `REVOKE ... FROM PUBLIC` is not enough on Supabase; revoke from `anon, authenticated` unless the browser calls it.
