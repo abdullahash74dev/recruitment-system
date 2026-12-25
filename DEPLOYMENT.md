@@ -169,3 +169,28 @@ then sign in again and re-enable it from the dashboard.
 - Application rate limits are now 60 submissions per hour per network
   (raised from 5 so applicants sharing a mobile-carrier IP aren't blocked).
   If bots start spamming, add a CAPTCHA rather than lowering this.
+
+## 7. Security scanner (December 2026)
+
+Admin dashboard → System → **Security Scanner** (فاحص الأمان).
+
+- **Scan now** checks the live database and configuration: RLS coverage, open
+  policies, privileged functions reachable from the browser, views that bypass
+  RLS, public buckets, stale staff accounts, 2FA, cron/backup health, failed
+  login spikes, retention. It also probes from outside: it tries to read the
+  sensitive tables and private buckets with the public anon key (they must come
+  back empty), reads the Auth settings (public sign-up), and checks the site's
+  security headers and HTTPS.
+- **One-click fix** is offered only for fixes that are safe and reversible
+  (revoking browser access to internal functions, making a sensitive bucket
+  private, rotating the cron secret). Every fix is logged and can be undone
+  from the fix log. Everything else comes with a copyable SQL command or steps.
+- **Scheduled scans**: the `security-scanner` cron runs hourly and scans when
+  the interval set in the scanner settings has passed. New problems at or above
+  the chosen severity are emailed to admins, posted to the alert webhook and
+  shown as a dashboard notification. Optional auto-fix applies only the
+  one-click fixes during scheduled scans.
+- **40-check grid** shows the live result next to the latest code audit. The
+  "copy full audit command" button copies `docs/security/SECURITY_AUDIT_PROMPT.md`
+  (40 checks, with a follow-up procedure) to run against this or any other
+  project with an AI coding assistant.

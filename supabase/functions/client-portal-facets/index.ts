@@ -261,7 +261,8 @@ Deno.serve(async (req) => {
       p_search_mode: searchMode,
     });
     if (error) {
-      return json({ error: error.message }, 400);
+      console.error("client-portal-facets:", error);
+      return json({ error: "Request failed" }, 400);
     }
 
     const counts = new Map<string, number>();
@@ -275,6 +276,7 @@ Deno.serve(async (req) => {
 
     return json({ values });
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    console.error("client-portal-facets:", e);
+    return json({ error: "Request failed" }, 500);
   }
 });

@@ -28,6 +28,15 @@ function shouldSkip(key: string): boolean {
   return false;
 }
 
+// Share links and password-recovery redirects carry bearer tokens in the
+// path, query or hash; anyone who can read error_log must not be able to
+// reuse them.
+const TOKEN_PATH = /^(\/(?:executive\/recruitment|talent-exchange\/consent))\/[^/]+/;
+
+export function safePageUrl(location: Pick<Location, "origin" | "pathname">): string {
+  return location.origin + location.pathname.replace(TOKEN_PATH, "$1/:token");
+}
+
 /**
  * Fire-and-forget client-side error logger. Never throws - a logging
  * failure must never compound the original error. De-duped per
@@ -49,7 +58,7 @@ export function logClientError(input: LogClientErrorInput): void {
         message: input.message.slice(0, 2000),
         stack: input.stack ? input.stack.slice(0, 8000) : null,
         context: input.context ?? null,
-        url: typeof window !== "undefined" ? window.location.href : null,
+        url: typeof window !== "undefined" ? safePageUrl(window.location) : null,
         user_id: userId,
         user_email: userEmail,
       });

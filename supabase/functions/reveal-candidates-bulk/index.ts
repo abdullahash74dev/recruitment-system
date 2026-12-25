@@ -95,7 +95,8 @@ Deno.serve(async (req) => {
       .select("id, full_name, phone, email, desired_position, resume_url")
       .in("id", applicantIds);
     if (applicantsError) {
-      return json({ error: applicantsError.message }, 500);
+      console.error("reveal-candidates-bulk:", applicantsError);
+      return json({ error: "Request failed" }, 500);
     }
     const applicantById = new Map((applicants || []).map((a) => [a.id as string, a]));
 
@@ -145,13 +146,10 @@ Deno.serve(async (req) => {
         }
 
         if (!insertError) {
-          const { data: decremented, error: decrementError } = await supabaseAdmin
-            .from("client_organizations")
-            .update({ credits_remaining: creditsRemaining - 1 })
-            .eq("id", clientOrganizationId)
-            .gt("credits_remaining", 0)
-            .select("credits_remaining")
-            .maybeSingle();
+          const { data: newBalance, error: decrementError } = await supabaseAdmin.rpc("consume_client_credit", {
+            _org_id: clientOrganizationId,
+          });
+          const decremented = typeof newBalance === "number" ? { credits_remaining: newBalance } : null;
 
           if (decrementError || !decremented) {
             await supabaseAdmin
@@ -192,6 +190,7 @@ Deno.serve(async (req) => {
 
     return json({ revealed, failed, credits_remaining: creditsRemaining });
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    console.error("reveal-candidates-bulk:", e);
+    return json({ error: "Request failed" }, 500);
   }
 });

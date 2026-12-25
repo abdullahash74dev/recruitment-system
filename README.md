@@ -22,6 +22,9 @@ TypeScript + shadcn/ui + Supabase, deployed on Vercel).
 
 See [DEPLOYMENT.md](./DEPLOYMENT.md) for Vercel + Supabase setup.
 
+Planning and security: [docs/ACTION_PLAN.md](./docs/ACTION_PLAN.md) (living development plan) and
+[docs/security/SECURITY_AUDIT_PROMPT.md](./docs/security/SECURITY_AUDIT_PROMPT.md) (full 40-check audit command).
+
 ## Development
 
 ```bash

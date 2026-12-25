@@ -180,6 +180,7 @@ Deno.serve(async (req) => {
       is_revealed: isRevealed,
     });
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    console.error("client-applicant-profile:", e);
+    return json({ error: "Request failed" }, 500);
   }
 });

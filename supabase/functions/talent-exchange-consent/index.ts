@@ -28,7 +28,10 @@ Deno.serve(async (req) => {
       .select("id, position_title, job_level, current_salary, current_work_location, release_reason_category, status, consent_status, consent_token_expires_at")
       .eq("consent_token", token)
       .maybeSingle();
-    if (error) return json({ error: error.message }, 500);
+    if (error) {
+      console.error("talent-exchange-consent: lookup failed", error);
+      return json({ error: "server_error" }, 500);
+    }
     if (!listing) return json({ error: "invalid_token" }, 404);
 
     const expired = listing.consent_token_expires_at && new Date(listing.consent_token_expires_at) <= new Date();
@@ -39,6 +42,9 @@ Deno.serve(async (req) => {
 
     if (action === "decide") {
       const decision = (body as { decision?: string }).decision;
+      if (listing.status !== "pending_consent") {
+        return json({ error: "not_pending", status: listing.status }, 409);
+      }
       if (listing.consent_status !== "pending") {
         return json({ error: "already_decided", consent_status: listing.consent_status }, 409);
       }
@@ -53,7 +59,10 @@ Deno.serve(async (req) => {
           status: decision === "confirmed" ? "active" : "withdrawn",
         })
         .eq("id", listing.id);
-      if (updateError) return json({ error: updateError.message }, 500);
+      if (updateError) {
+        console.error("talent-exchange-consent: update failed", updateError);
+        return json({ error: "server_error" }, 500);
+      }
       return json({ success: true, consent_status: decision });
     }
 
@@ -69,6 +78,6 @@ Deno.serve(async (req) => {
     });
   } catch (error) {
     console.error("talent-exchange-consent error:", error);
-    return json({ error: error instanceof Error ? error.message : String(error) }, 500);
+    return json({ error: "server_error" }, 500);
   }
 });

@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 import { ALLOW_ORIGIN } from "../_shared/cors.ts";
+import { rpcAsCaller } from "../_shared/callerAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOW_ORIGIN,
@@ -47,12 +48,7 @@ Deno.serve(async (req) => {
     const callerUserId = claimsData.claims.sub;
 
     // Check if caller is admin
-    const { data: roleData } = await supabaseAdmin
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", callerUserId)
-      .eq("role", "admin")
-      .maybeSingle();
+    const { data: roleData } = await rpcAsCaller(req, "has_role", { _user_id: callerUserId, _role: "admin" });
 
     if (!roleData) {
       return new Response(JSON.stringify({ error: "Forbidden: admin only" }), {

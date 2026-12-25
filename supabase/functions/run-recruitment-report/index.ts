@@ -10,6 +10,7 @@ import { loadSynonymMap, normalizeValue, Lang } from "../_shared/normalize.ts";
 import { callAI } from "../_shared/ai-helper.ts";
 
 import { ALLOW_ORIGIN } from "../_shared/cors.ts";
+import { rpcAsCaller } from "../_shared/callerAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOW_ORIGIN,
@@ -256,7 +257,7 @@ Deno.serve(async (req) => {
     const userClient = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authHeader } } });
     const { data: { user } } = await userClient.auth.getUser();
     if (!user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-    const { data: isAdmin, error: roleError } = await admin.rpc("has_role", { _user_id: user.id, _role: "admin" });
+    const { data: isAdmin, error: roleError } = await rpcAsCaller(req, "has_role", { _user_id: user.id, _role: "admin" });
     if (roleError) {
       console.error("has_role check failed:", roleError);
       return new Response(JSON.stringify({ error: "Role check failed", details: roleError.message }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });

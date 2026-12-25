@@ -101,7 +101,8 @@ Deno.serve(async (req) => {
       .order("revealed_at", { ascending: false })
       .range(from, to);
     if (revealsError) {
-      return json({ error: revealsError.message }, 400);
+      console.error("client-revealed-candidates:", revealsError);
+      return json({ error: "Request failed" }, 400);
     }
 
     if (!reveals || reveals.length === 0) {
@@ -133,7 +134,8 @@ Deno.serve(async (req) => {
       .select("id, full_name, phone, email, desired_position, nationality, preferred_city, current_city, education_level, years_experience, resume_url")
       .in("id", ids);
     if (applicantsError) {
-      return json({ error: applicantsError.message }, 400);
+      console.error("client-revealed-candidates:", applicantsError);
+      return json({ error: "Request failed" }, 400);
     }
     const applicantById = new Map((applicants || []).map((a) => [a.id as string, a]));
 
@@ -175,6 +177,7 @@ Deno.serve(async (req) => {
 
     return json({ rows, total: total ?? rows.length });
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    console.error("client-revealed-candidates:", e);
+    return json({ error: "Request failed" }, 500);
   }
 });

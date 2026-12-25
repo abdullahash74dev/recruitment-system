@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 import { ALLOW_ORIGIN } from "../_shared/cors.ts";
+import { rpcAsCaller } from "../_shared/callerAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOW_ORIGIN,
@@ -74,8 +75,8 @@ Deno.serve(async (req) => {
 
     // Set/update PIN — admin only
     if (typeof setPin === "string") {
-      const { data: rolesRow } = await admin.from("user_roles").select("role").eq("user_id", userData.user.id);
-      const isAdmin = (rolesRow || []).some((r: any) => r.role === "admin");
+      const { data: isAdminRole } = await rpcAsCaller(req, "has_role", { _user_id: userData.user.id, _role: "admin" });
+      const isAdmin = isAdminRole === true;
       if (!isAdmin) {
         return new Response(JSON.stringify({ error: "Forbidden" }), {
           status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
