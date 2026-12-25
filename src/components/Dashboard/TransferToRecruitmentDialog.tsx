@@ -9,6 +9,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useRecruitmentProjectsQuery } from "@/hooks/queries/useRecruitmentProjects";
 import { useRecruitmentJobTitlesQuery } from "@/hooks/queries/useRecruitmentJobTitles";
 import { useTransferApplicantsToRecruitmentMutation } from "@/hooks/queries/useRecruitmentCandidates";
+import { fetchApplicantsByIds } from "@/hooks/queries/useApplicants";
 
 interface Props {
   applicants: { id: string; full_name: string; email?: string|null; phone?: string|null; nationality?: string|null; resume_url?: string|null }[];
@@ -32,6 +33,16 @@ export default function TransferToRecruitmentDialog({ applicants, onClose, onTra
 
   const handleTransfer = async () => {
     if (!projectId || !jobId) { toast.error(ar ? "اختر المشروع والوظيفة" : "Select project & job"); return; }
+    // The dashboard list doesn't carry document links; fetch the CV path for
+    // exactly the selected applicants.
+    let resumeById = new Map<string, string | null>();
+    try {
+      const withCv = await fetchApplicantsByIds(applicants.map(a => a.id), "id, resume_url");
+      resumeById = new Map(withCv.map(a => [a.id, a.resume_url]));
+    } catch {
+      toast.error(ar ? "تعذر تحميل روابط السير الذاتية" : "Could not load CV links");
+      return;
+    }
     const rows = applicants.map(a => ({
       project_id: projectId,
       job_title_id: jobId,
@@ -39,7 +50,7 @@ export default function TransferToRecruitmentDialog({ applicants, onClose, onTra
       email: a.email || null,
       phone: a.phone || null,
       nationality: a.nationality || null,
-      cv_url: a.resume_url || null,
+      cv_url: a.resume_url || resumeById.get(a.id) || null,
       batch_label: batchLabel.trim() || null,
       status: "new" as const,
     }));

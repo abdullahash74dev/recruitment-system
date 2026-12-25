@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useDeletePin } from "@/components/DeletePinDialog";
 import { groupDuplicates, richness } from "@/lib/applicantDuplicates";
+import { fetchApplicantsByIds } from "@/hooks/queries/useApplicants";
 
 interface Applicant {
   id: string;
@@ -62,9 +63,23 @@ export default function ApplicantsDuplicateCleanup({ applicants, onChanged, open
   const [visibleCount, setVisibleCount] = useState(25);
   const [busy, setBusy] = useState(false);
 
-  const runScan = () => {
+  const runScan = async () => {
     setScanned(false);
-    const found = groupDuplicates(applicants).sort((a, b) => b.length - a.length);
+    const leanGroups = groupDuplicates(applicants);
+    // Grouping only needs the lean list fields, but choosing which record to
+    // keep compares how complete each record is, so it needs full rows.
+    let found = leanGroups;
+    if (leanGroups.length > 0) {
+      try {
+        const full = await fetchApplicantsByIds(leanGroups.flat().map((r) => r.id));
+        const byId = new Map(full.map((r) => [r.id, r]));
+        found = leanGroups.map((g) => g.map((r) => (byId.get(r.id) as unknown as Applicant) ?? r));
+      } catch {
+        toast.error("تعذر تحميل البيانات الكاملة للمكررات، أعد المحاولة");
+        return;
+      }
+    }
+    found = found.sort((a, b) => b.length - a.length);
     const initKeep: Record<string, string> = {};
     found.forEach(g => { initKeep[g[0].id] = pickKeeper(g); });
     setGroups(found);

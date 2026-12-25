@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { queryKeys } from "@/lib/queryKeys";
+import { APPLICANT_LIST_COLUMNS, type ApplicantListItem } from "@/hooks/queries/useApplicants";
 
 // ---- Global on/off switch (Settings > AI Settings) ----
 
@@ -141,9 +142,16 @@ export function useApplyExtractedFieldMutation(lang: "ar" | "en" = "ar") {
         .eq("applicant_id", applicantId);
       if (extractionError) throw extractionError;
     },
-    onSuccess: (_data, { applicantId }) => {
+    onSuccess: (_data, { applicantId, field, value }) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.resumeExtraction.forApplicant(applicantId) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.applicants.all, exact: false });
+      // Refresh this one applicant only; invalidating the whole list would
+      // re-download every applicant for a single-field change.
+      queryClient.invalidateQueries({ queryKey: [...queryKeys.applicants.all, "detail", applicantId] });
+      if ((APPLICANT_LIST_COLUMNS as readonly string[]).includes(field)) {
+        queryClient.setQueryData<ApplicantListItem[]>(queryKeys.applicants.list(), (prev) =>
+          prev?.map((a) => (a.id === applicantId ? { ...a, [field]: value } : a)),
+        );
+      }
       toast.success(ar ? "تم تطبيق القيمة المستخرجة" : "Extracted value applied");
     },
     onError: (error: Error) => {

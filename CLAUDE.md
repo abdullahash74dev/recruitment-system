@@ -17,6 +17,7 @@
 - RLS policies must call row-independent helpers as `(SELECT has_role(auth.uid(), ...))`, never per-row. A per-row helper call on `applicants` (100k+ rows) causes statement timeouts.
 - SECURITY DEFINER functions: `REVOKE ... FROM PUBLIC` is not enough on Supabase; revoke from `anon, authenticated` unless the browser calls it.
 - In edge functions, check the caller's role with `rpcAsCaller(req, "has_role" | "is_admin_or_hr", ...)` from `_shared/callerAuth.ts`, never with the service-role client (that skips the server-side 2FA rule).
+- The dashboard keeps only `APPLICANT_LIST_COLUMNS` per applicant in memory (`ApplicantListItem`). Anything needing long text or document links fetches it with `fetchApplicantsByIds` / `useApplicantDetailQuery`; never widen the list select to `*`.
 - Credits are spent only through the `consume_client_credit` RPC (atomic). Never write back a balance read earlier.
 - Client-facing and public edge functions return generic error messages; log details with `console.error`.
 
@@ -28,5 +29,5 @@
 ## Commands
 - CI (`.github/workflows/ci.yml`) runs type check, tests and build on every PR; keep it green.
 - `npm ci`, then create `.env` from `.env.example` (gitignored; needed by vitest and build).
-- `npx tsc --noEmit`, `npx vitest run`, `npx vite build`.
+- `node scripts/check-types.mjs` (real type check; `npx tsc --noEmit` alone checks nothing because the root tsconfig has `"files": []`), `npx vitest run`, `npx vite build`.
 - Edge functions: `npx -y deno@latest check <function>/index.ts` in a scratch copy with `{"nodeModulesDir":"auto"}`.
