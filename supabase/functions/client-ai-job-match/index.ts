@@ -25,6 +25,8 @@ const SEARCH_COLUMNS = [
 ];
 
 const CANDIDATE_POOL_LIMIT = 40;
+const MAX_JOB_DESCRIPTION_CHARS = 6000;
+const AI_MATCH_MAX_PER_HOUR = 30;
 const RESULT_LIMIT = 15;
 
 // Columns fetched for the shortlist. phone/email are fetched so the results
@@ -218,6 +220,19 @@ Deno.serve(async (req) => {
     if (jobDescription.length < 10) {
       return json({ error: "job_description is required (min 10 characters)" }, 400);
     }
+    // Every call is a paid AI request: bound the prompt size and how often
+    // one client organization can run it.
+    if (jobDescription.length > MAX_JOB_DESCRIPTION_CHARS) {
+      return json({ error: `job_description is too long (max ${MAX_JOB_DESCRIPTION_CHARS} characters)`, error_code: "too_long" }, 400);
+    }
+    const { data: withinLimit } = await supabaseAdmin.rpc("check_rate_limit", {
+      _key: `ai-job-match:${clientOrganizationId}`,
+      _max_requests: AI_MATCH_MAX_PER_HOUR,
+      _window_seconds: 3600,
+    });
+    if (withinLimit === false) {
+      return json({ error: "Too many AI matching requests. Please try again later.", error_code: "rate_limited" }, 429);
+    }
     const lang: "ar" | "en" = body.lang === "en" ? "en" : "ar";
 
     // 1. Narrow the pool with cheap keyword matching (no AI call).
@@ -230,7 +245,8 @@ Deno.serve(async (req) => {
     poolQuery = poolQuery.order("created_at", { ascending: false }).limit(CANDIDATE_POOL_LIMIT);
     const { data: pool, error: poolError } = await poolQuery;
     if (poolError) {
-      return json({ error: poolError.message }, 400);
+      console.error("client-ai-job-match: pool query failed", poolError);
+      return json({ error: "Could not search candidates" }, 400);
     }
     const candidates = (pool || []) as Record<string, unknown>[];
     if (candidates.length === 0) {
@@ -367,6 +383,7 @@ Deno.serve(async (req) => {
 
     return json({ results, candidates_scanned: candidates.length });
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    console.error("client-ai-job-match:", e);
+    return json({ error: "Request failed" }, 500);
   }
 });

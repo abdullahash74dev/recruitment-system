@@ -31,7 +31,7 @@ serve(async (req) => {
     const { data: recent } = await admin
       .from("applicants")
       .select("id, full_name, desired_position")
-      .ilike("email", normalizedEmail)
+      .ilike("email", normalizedEmail.replace(/[\\%_]/g, "\\$&"))
       .gte("created_at", fiveMinAgo)
       .order("created_at", { ascending: false })
       .limit(1);
@@ -44,10 +44,27 @@ serve(async (req) => {
     }
 
     const applicant = recent[0];
-    const position = applicant.desired_position || "الوظيفة المطلوبة";
+
+    // One confirmation per application: repeated calls must not turn this
+    // public endpoint into a way to flood someone's inbox from our domain.
+    const { data: alreadySent } = await admin
+      .from("applicant_emails")
+      .select("id")
+      .eq("applicant_id", applicant.id)
+      .eq("template_key", "application_received")
+      .limit(1);
+    if (alreadySent && alreadySent.length > 0) {
+      return new Response(JSON.stringify({ success: true, message: "Confirmation email queued" }), {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const fullName = String(applicant.full_name || "").slice(0, 100);
+    const position = String(applicant.desired_position || "الوظيفة المطلوبة").slice(0, 150);
     const subject = "تم استلام طلبك بنجاح";
     const text =
-      `الأستاذ/ة ${applicant.full_name}،\n\n` +
+      `الأستاذ/ة ${fullName}،\n\n` +
       `نشكر تقدمك لشاغر "${position}".\n` +
       `تم استلام طلبك بنجاح وسيقوم فريق التوظيف بمراجعته، وسنتواصل معك في حال وجود أي مستجدات.\n\n` +
       `مع التقدير،\nفريق التوظيف`;

@@ -51,6 +51,11 @@ export interface TalentExchangeRevealResult {
   credits_remaining: number;
 }
 
+// The consent token column is not readable from the browser (it is the
+// employee's own credential), so never select("*") on this table.
+const LISTING_COLUMNS =
+  "id, client_organization_id, employee_full_name, employee_contact_email, employee_contact_phone, position_title, job_level, current_salary, current_work_location, release_reason_category, release_reason_note, status, consent_status, created_at";
+
 // ---------------------------------------------------------------------------
 // A releasing company's own listings
 // ---------------------------------------------------------------------------
@@ -61,7 +66,7 @@ export function useMyTalentExchangeListingsQuery() {
     queryFn: async (): Promise<TalentExchangeListing[]> => {
       const { data, error } = await (supabase as any)
         .from("talent_exchange_listings")
-        .select("*")
+        .select(LISTING_COLUMNS)
         .order("created_at", { ascending: false });
       if (error) throw error;
       return (data ?? []) as TalentExchangeListing[];
@@ -193,7 +198,7 @@ export function useAllTalentExchangeListingsQuery() {
     queryFn: async (): Promise<(TalentExchangeListing & { client_organizations: { name: string } | null })[]> => {
       const { data, error } = await (supabase as any)
         .from("talent_exchange_listings")
-        .select("*, client_organizations(name)")
+        .select(`${LISTING_COLUMNS}, client_organizations(name)`)
         .order("created_at", { ascending: false });
       if (error) throw error;
       return (data ?? []) as (TalentExchangeListing & { client_organizations: { name: string } | null })[];

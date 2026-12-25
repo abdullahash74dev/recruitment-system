@@ -722,6 +722,11 @@ BEGIN
       AND p.cmd = 'UPDATE'
       AND coalesce(p.with_check, '') LIKE '%requested_by%'
       AND coalesce(p.with_check, '') NOT LIKE '%status%'
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_trigger t
+        WHERE t.tgrelid = 'public.hr_form_submissions'::regclass AND NOT t.tgisinternal
+          AND t.tgname LIKE '%guard_hr_form%'
+      )
   LOOP
     findings := findings || public.security_finding_json(
       'hr_form_self_approve', 35, 'business_logic', 'medium', 'hr_form_submissions/' || r.policyname,

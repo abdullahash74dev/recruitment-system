@@ -151,7 +151,8 @@ Deno.serve(async (req) => {
 
     const { data: applicants, error: dataError } = await dataQuery;
     if (dataError) {
-      return json({ error: dataError.message }, 400);
+      console.error("client-search-applicants:", dataError);
+      return json({ error: "Request failed" }, 400);
     }
 
     // Exact total count, same filters, no pagination.
@@ -162,7 +163,8 @@ Deno.serve(async (req) => {
     countQuery = applySearch(countQuery, search, searchMode);
     const { count, error: countError } = await countQuery;
     if (countError) {
-      return json({ error: countError.message }, 400);
+      console.error("client-search-applicants:", countError);
+      return json({ error: "Request failed" }, 400);
     }
 
     // 5b. How many of ALL matching results (not just this page) has this org
@@ -178,7 +180,8 @@ Deno.serve(async (req) => {
     revealedCountQuery = applySearch(revealedCountQuery, search, searchMode);
     const { count: revealedInResults, error: revealedCountError } = await revealedCountQuery;
     if (revealedCountError) {
-      return json({ error: revealedCountError.message }, 400);
+      console.error("client-search-applicants:", revealedCountError);
+      return json({ error: "Request failed" }, 400);
     }
 
     // 6. Which of these applicants has this org already revealed?
@@ -227,6 +230,7 @@ Deno.serve(async (req) => {
       credits_remaining: org.credits_remaining ?? 0,
     });
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    console.error("client-search-applicants:", e);
+    return json({ error: "Request failed" }, 500);
   }
 });

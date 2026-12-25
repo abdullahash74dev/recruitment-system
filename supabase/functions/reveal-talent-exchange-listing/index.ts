@@ -100,20 +100,19 @@ Deno.serve(async (req) => {
             .maybeSingle();
           creditsRemaining = orgAfterRace?.credits_remaining ?? creditsRemaining;
         } else {
-          return json({ error: insertError.message }, 500);
+          console.error("reveal-talent-exchange-listing:", insertError);
+          return json({ error: "Request failed" }, 500);
         }
       } else {
-        const { data: decremented, error: decrementError } = await admin
-          .from("client_organizations")
-          .update({ credits_remaining: creditsRemaining - 1 })
-          .eq("id", clientOrganizationId)
-          .gt("credits_remaining", 0)
-          .select("credits_remaining")
-          .maybeSingle();
+        const { data: newBalance, error: decrementError } = await admin.rpc("consume_client_credit", {
+          _org_id: clientOrganizationId,
+        });
+        const decremented = typeof newBalance === "number" ? { credits_remaining: newBalance } : null;
 
         if (decrementError) {
           await admin.from("talent_exchange_reveals").delete().eq("client_organization_id", clientOrganizationId).eq("listing_id", listingId);
-          return json({ error: decrementError.message }, 500);
+          console.error("reveal-talent-exchange-listing:", decrementError);
+          return json({ error: "Request failed" }, 500);
         }
         if (!decremented) {
           await admin.from("talent_exchange_reveals").delete().eq("client_organization_id", clientOrganizationId).eq("listing_id", listingId);
@@ -139,6 +138,7 @@ Deno.serve(async (req) => {
     });
   } catch (error) {
     console.error("reveal-talent-exchange-listing error:", error);
-    return json({ error: error instanceof Error ? error.message : String(error) }, 500);
+    console.error("reveal-talent-exchange-listing:", error);
+    return json({ error: "Request failed" }, 500);
   }
 });

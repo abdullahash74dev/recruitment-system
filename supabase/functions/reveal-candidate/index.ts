@@ -119,7 +119,8 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     if (existingRevealError) {
-      return json({ error: existingRevealError.message }, 500);
+      console.error("reveal-candidate:", existingRevealError);
+      return json({ error: "Request failed" }, 500);
     }
 
     let creditsRemaining = org.credits_remaining ?? 0;
@@ -152,20 +153,18 @@ Deno.serve(async (req) => {
             .maybeSingle();
           creditsRemaining = orgAfterRace?.credits_remaining ?? creditsRemaining;
         } else {
-          return json({ error: insertError.message }, 500);
+          console.error("reveal-candidate:", insertError);
+          return json({ error: "Request failed" }, 500);
         }
       } else {
-        // Atomic, race-safe decrement: only succeeds if credits are still
-        // available at the moment of the UPDATE, regardless of what we read
-        // earlier. If two requests race past the read-check above, only one
-        // of these UPDATEs can affect a row.
-        const { data: decremented, error: decrementError } = await supabaseAdmin
-          .from("client_organizations")
-          .update({ credits_remaining: creditsRemaining - 1 })
-          .eq("id", clientOrganizationId)
-          .gt("credits_remaining", 0)
-          .select("credits_remaining")
-          .maybeSingle();
+        // consume_client_credit subtracts inside the database
+        // (credits_remaining = credits_remaining - 1), so concurrent reveals
+        // each pay their own credit instead of all writing the same
+        // "balance read earlier minus one".
+        const { data: newBalance, error: decrementError } = await supabaseAdmin.rpc("consume_client_credit", {
+          _org_id: clientOrganizationId,
+        });
+        const decremented = typeof newBalance === "number" ? { credits_remaining: newBalance } : null;
 
         if (decrementError) {
           // Roll back the reveal we just inserted -- we couldn't charge for it.
@@ -174,7 +173,8 @@ Deno.serve(async (req) => {
             .delete()
             .eq("client_organization_id", clientOrganizationId)
             .eq("applicant_id", applicantId);
-          return json({ error: decrementError.message }, 500);
+          console.error("reveal-candidate:", decrementError);
+          return json({ error: "Request failed" }, 500);
         }
 
         if (!decremented) {
@@ -221,6 +221,7 @@ Deno.serve(async (req) => {
       credits_remaining: creditsRemaining,
     });
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    console.error("reveal-candidate:", e);
+    return json({ error: "Request failed" }, 500);
   }
 });

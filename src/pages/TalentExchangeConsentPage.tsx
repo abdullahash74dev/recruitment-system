@@ -45,6 +45,11 @@ export default function TalentExchangeConsentPage() {
         setPhase(code === "expired_token" ? "expired" : "invalid");
         return;
       }
+      if (data.consent_status === "pending" && data.status !== "pending_consent") {
+        // The company withdrew the listing before the employee answered.
+        setPhase("invalid");
+        return;
+      }
       if (data.consent_status !== "pending") {
         setListing(data);
         setFinalDecision(data.consent_status);
@@ -62,7 +67,7 @@ export default function TalentExchangeConsentPage() {
       body: { token, action: "decide", decision },
     });
     if (err || data?.error) {
-      setError(data?.error || "حدث خطأ، حاول مرة أخرى");
+      setError(data?.error === "not_pending" ? "هذا الطلب لم يعد متاحاً، فقد سحبته الشركة." : "حدث خطأ، حاول مرة أخرى");
       setPhase("ready");
       return;
     }

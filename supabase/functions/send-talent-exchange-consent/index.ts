@@ -37,8 +37,24 @@ Deno.serve(async (req) => {
 
     const { listingId, origin } = await req.json();
     if (!listingId || typeof listingId !== "string") return json({ error: "listingId is required" }, 400);
-    if (!origin || typeof origin !== "string" || !origin.startsWith("https://")) {
+    // The link goes into an email sent from our domain, so its base must not
+    // be whatever the caller chooses: prefer the configured site URL and only
+    // fall back to the browser's origin when none is configured.
+    const configuredOrigin = (Deno.env.get("ALLOWED_ORIGIN") || "").trim();
+    const { data: scanSettings } = await admin.from("security_scan_settings").select("site_url").eq("id", 1).maybeSingle();
+    const siteOrigin = configuredOrigin && configuredOrigin !== "*" ? configuredOrigin : (scanSettings?.site_url || "");
+    const baseOrigin = siteOrigin || (typeof origin === "string" ? origin : "");
+    if (!/^https:\/\/[^\s/]+$/.test(baseOrigin)) {
       return json({ error: "A valid https origin is required" }, 400);
+    }
+
+    const { data: withinLimit } = await admin.rpc("check_rate_limit", {
+      _key: `consent-send:${listingId}`,
+      _max_requests: 5,
+      _window_seconds: 86400,
+    });
+    if (withinLimit === false) {
+      return json({ error: "Too many consent emails for this listing today. Try again tomorrow." }, 429);
     }
 
     const { data: listing, error: listingError } = await admin
@@ -47,7 +63,10 @@ Deno.serve(async (req) => {
       .eq("id", listingId)
       .eq("client_organization_id", clientUser.client_organization_id)
       .maybeSingle();
-    if (listingError) return json({ error: listingError.message }, 500);
+    if (listingError) {
+      console.error("send-talent-exchange-consent: lookup failed", listingError);
+      return json({ error: "Could not load the listing" }, 500);
+    }
     if (!listing) return json({ error: "Listing not found" }, 404);
     if (listing.status !== "draft" && listing.status !== "pending_consent") {
       return json({ error: "Only a draft or pending listing can have its consent link (re)sent" }, 400);
@@ -65,9 +84,12 @@ Deno.serve(async (req) => {
         status: "pending_consent",
       })
       .eq("id", listingId);
-    if (updateError) return json({ error: updateError.message }, 500);
+    if (updateError) {
+      console.error("send-talent-exchange-consent: update failed", updateError);
+      return json({ error: "Could not update the listing" }, 500);
+    }
 
-    const link = `${origin}/talent-exchange/consent/${token}`;
+    const link = `${baseOrigin}/talent-exchange/consent/${token}`;
     const subject = "طلب موافقتك على مشاركة بياناتك (مجهولة الهوية) لفرصة عمل بديلة";
     const text =
       `مرحباً ${listing.employee_full_name}،\n\n` +

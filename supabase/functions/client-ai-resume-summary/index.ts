@@ -243,6 +243,7 @@ Deno.serve(async (req) => {
 
     return json({ summary, cached: false, generated_at: nowIso });
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    console.error("client-ai-resume-summary:", e);
+    return json({ error: "Request failed" }, 500);
   }
 });
