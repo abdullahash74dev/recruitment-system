@@ -58,6 +58,52 @@ export interface Applicant {
   source_company?: string | null;
 }
 
+// What the dashboard keeps in memory for every applicant: the table, search,
+// status and advanced filters, stats, analytics and duplicate matching only
+// need these. Long free text and document links are fetched per applicant
+// (detail dialog) or per selection (export, AI search, transfer, duplicate
+// cleanup) through fetchApplicantsByIds, which keeps the 100k-row background
+// load a fraction of its former size.
+export const APPLICANT_LIST_COLUMNS = [
+  "id", "full_name", "email", "phone", "desired_position", "preferred_city", "status", "notes", "created_at",
+  "gender", "nationality", "education_level", "years_experience", "current_salary", "expected_salary",
+  "job_type", "major", "university", "current_title", "arabic_level", "english_level", "marital_status",
+  "has_transport", "current_city", "hear_about", "currently_employed", "is_archived", "archived_at",
+  "source", "source_company",
+] as const;
+
+export type ApplicantListItem = Pick<Applicant, (typeof APPLICANT_LIST_COLUMNS)[number]>;
+
+const LIST_SELECT = APPLICANT_LIST_COLUMNS.join(", ");
+
+// Fetches complete applicant rows for a bounded set of ids, in the order given.
+export async function fetchApplicantsByIds(
+  ids: string[],
+  columns = "*",
+  onProgress?: (done: number, total: number) => void,
+): Promise<Applicant[]> {
+  const BATCH = 200; // keeps the id list inside PostgREST's URL limit
+  const CONCURRENCY = 4;
+  const unique = Array.from(new Set(ids));
+  const batches: string[][] = [];
+  for (let i = 0; i < unique.length; i += BATCH) batches.push(unique.slice(i, i + BATCH));
+  const byId = new Map<string, Applicant>();
+  let done = 0;
+  for (let i = 0; i < batches.length; i += CONCURRENCY) {
+    const results = await Promise.all(
+      batches.slice(i, i + CONCURRENCY).map(async (batch) => {
+        const { data, error } = await supabase.from("applicants").select(columns).in("id", batch);
+        if (error) throw error;
+        return (data ?? []) as unknown as Applicant[];
+      }),
+    );
+    for (const rows of results) for (const row of rows) byId.set(row.id, row);
+    done += results.reduce((n, _r, j) => n + batches[i + j].length, 0);
+    onProgress?.(Math.min(done, unique.length), unique.length);
+  }
+  return ids.map((id) => byId.get(id)).filter((a): a is Applicant => !!a);
+}
+
 export interface ApplicantsLoadProgress {
   loaded: number;
   total: number;
@@ -78,17 +124,17 @@ async function fetchApplicantsProgressive(
   onProgress: (p: ApplicantsLoadProgress) => void,
   onFirstPaintDone: () => void,
   lang: "ar" | "en",
-): Promise<Applicant[]> {
+): Promise<ApplicantListItem[]> {
   const FIRST_BATCH = 200; // small enough to land almost instantly, regardless of table size
   const PAGE_SIZE = 1000;
-  const CONCURRENCY = 4; // fetch several pages at once, but not so many that a slow/mobile link gets saturated
+  const CONCURRENCY = 6; // list rows are small; more parallel pages without saturating a mobile link
   const PAGE_TIMEOUT_MS = 20000; // a single stalled request on a flaky connection must not freeze the whole load forever
   const MAX_RETRIES = 2;
 
   // First paint: grab just enough rows for page 1 of the table + rough stats, with an exact total count.
   const { data: firstData, error: firstError, count } = await supabase
     .from("applicants")
-    .select("*", { count: "exact" })
+    .select(LIST_SELECT, { count: "exact" })
     .order("created_at", { ascending: false })
     .range(0, FIRST_BATCH - 1);
   if (firstError) {
@@ -97,7 +143,7 @@ async function fetchApplicantsProgressive(
     throw firstError;
   }
   const total = count || 0;
-  const first = (firstData || []) as Applicant[];
+  const first = (firstData || []) as unknown as ApplicantListItem[];
   queryClient.setQueryData(APPLICANTS_QUERY_KEY, first);
   onProgress({ loaded: first.length, total });
   onFirstPaintDone();
@@ -106,15 +152,15 @@ async function fetchApplicantsProgressive(
   // Background: stream in the rest in parallel batches, merging as each batch lands.
   // Each page gets its own timeout + a couple of retries so one bad request (common on
   // mobile data) can't hang the whole background load indefinitely.
-  const fetchPage = async (from: number, to: number): Promise<Applicant[]> => {
+  const fetchPage = async (from: number, to: number): Promise<ApplicantListItem[]> => {
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       try {
         const result = await Promise.race([
-          supabase.from("applicants").select("*").order("created_at", { ascending: false }).range(from, to),
+          supabase.from("applicants").select(LIST_SELECT).order("created_at", { ascending: false }).range(from, to),
           new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), PAGE_TIMEOUT_MS)),
         ]);
         if (result.error) throw result.error;
-        return (result.data || []) as Applicant[];
+        return (result.data || []) as unknown as ApplicantListItem[];
       } catch (e) {
         if (attempt === MAX_RETRIES) {
           console.error(`Failed to load applicants range ${from}-${to} after ${MAX_RETRIES + 1} attempts`, e);
@@ -128,7 +174,7 @@ async function fetchApplicantsProgressive(
 
   const remainingStart = first.length;
   const pageCount = Math.ceil((total - remainingStart) / PAGE_SIZE);
-  const pages: Applicant[][] = new Array(pageCount);
+  const pages: ApplicantListItem[][] = new Array(pageCount);
   let loaded = first.length;
   let failedPages = 0;
   for (let start = 0; start < pageCount; start += CONCURRENCY) {
@@ -195,8 +241,8 @@ export function useApplicantsQuery(lang: "ar" | "en") {
   };
 }
 
-function patchApplicant(queryClient: QueryClient, id: string, patch: Partial<Applicant>) {
-  queryClient.setQueryData<Applicant[]>(APPLICANTS_QUERY_KEY, (prev) =>
+function patchApplicant(queryClient: QueryClient, id: string, patch: Partial<ApplicantListItem>) {
+  queryClient.setQueryData<ApplicantListItem[]>(APPLICANTS_QUERY_KEY, (prev) =>
     (prev ?? []).map((a) => (a.id === id ? { ...a, ...patch } : a))
   );
 }
@@ -247,5 +293,48 @@ export function useRestoreApplicantMutation() {
       return id;
     },
     onSuccess: (id) => patchApplicant(queryClient, id, { is_archived: false, archived_at: null }),
+  });
+}
+
+/** Full record for the applicant detail dialog (the list only holds APPLICANT_LIST_COLUMNS). */
+export function useApplicantDetailQuery(id: string | undefined) {
+  return useQuery({
+    queryKey: [...queryKeys.applicants.all, "detail", id ?? ""],
+    enabled: !!id,
+    queryFn: async (): Promise<Applicant | null> => {
+      const { data, error } = await supabase.from("applicants").select("*").eq("id", id!).maybeSingle();
+      if (error) throw error;
+      return (data as unknown as Applicant) ?? null;
+    },
+    staleTime: 30_000,
+    meta: { persist: false },
+  });
+}
+
+export interface ApplicantStats {
+  total: number;
+  new: number;
+  interview: number;
+  hired: number;
+}
+
+/**
+ * Headline counts straight from the database (one aggregate query), so the
+ * stat cards are right immediately instead of waiting for the full list to
+ * stream in.
+ */
+export function useApplicantStatsQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: [...queryKeys.applicants.all, "stats"],
+    enabled,
+    queryFn: async (): Promise<ApplicantStats | null> => {
+      const { data, error } = await (supabase as unknown as {
+        rpc: (fn: string) => Promise<{ data: unknown; error: { message: string } | null }>;
+      }).rpc("applicant_dashboard_stats");
+      if (error) return null;
+      return (data as ApplicantStats) ?? null;
+    },
+    staleTime: 60_000,
+    meta: { persist: false },
   });
 }
