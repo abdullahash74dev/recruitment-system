@@ -101,7 +101,8 @@ import DashboardSidebarFuturistic from "@/components/Dashboard/DashboardSidebarF
 import { useTheme } from "@/contexts/ThemeContext";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  type Applicant, type ApplicantStatus,
+  type Applicant, type ApplicantListItem, type ApplicantStatus,
+  fetchApplicantsByIds, useApplicantDetailQuery, useApplicantStatsQuery,
   useApplicantsQuery, useUpdateApplicantStatusMutation, useUpdateApplicantNotesMutation,
   useArchiveApplicantMutation, useRestoreApplicantMutation,
 } from "@/hooks/queries/useApplicants";
@@ -179,7 +180,13 @@ const DashboardPage = () => {
   const [advFilters, setAdvFilters] = useState<AdvancedFilter[]>([]);
   const [aiSelectedIds, setAiSelectedIds] = useState<Set<string> | null>(null);
   const [aiSummary, setAiSummary] = useState("");
-  const [selectedApplicant, setSelectedApplicant] = useState<Applicant | null>(null);
+  const [selectedApplicant, setSelectedApplicant] = useState<ApplicantListItem | null>(null);
+  // The list row is lean; the dialog shows the full record. List values win
+  // for shared fields because status/notes edits patch the list first.
+  const { data: detailApplicant } = useApplicantDetailQuery(selectedApplicant?.id);
+  const viewApplicant: Applicant | null = selectedApplicant
+    ? ({ ...(detailApplicant ?? {}), ...selectedApplicant } as Applicant)
+    : null;
   const [editNotes, setEditNotes] = useState("");
   const [activeTab, setActiveTab] = useState("applicants");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -310,17 +317,23 @@ const DashboardPage = () => {
     try {
       const XLSX = await import("xlsx");
       const applicantIds = filtered.map(a => a.id);
-      const [{ data: customQuestions }, { data: customAnswers }] = await Promise.all([
-        supabase
-          .from("custom_questions")
-          .select("id, question_ar, question_en")
-          .eq("is_active", true)
-          .order("step_number", { ascending: true })
-          .order("sort_order", { ascending: true }),
-        applicantIds.length
-          ? supabase.from("custom_answers").select("applicant_id, question_id, answer").in("applicant_id", applicantIds)
-          : Promise.resolve({ data: [] as { applicant_id: string; question_id: string; answer: string | null }[] }),
-      ]);
+      // The in-memory list is lean; the export needs every field, fetched for
+      // exactly the filtered applicants (in the same order).
+      const fullApplicants = await fetchApplicantsByIds(applicantIds);
+      const { data: customQuestions } = await supabase
+        .from("custom_questions")
+        .select("id, question_ar, question_en")
+        .eq("is_active", true)
+        .order("step_number", { ascending: true })
+        .order("sort_order", { ascending: true });
+      const customAnswers: { applicant_id: string; question_id: string; answer: string | null }[] = [];
+      for (let i = 0; i < applicantIds.length; i += 200) {
+        const { data } = await supabase
+          .from("custom_answers")
+          .select("applicant_id, question_id, answer")
+          .in("applicant_id", applicantIds.slice(i, i + 200));
+        if (data) customAnswers.push(...data);
+      }
 
       const answersByApplicant = new Map<string, Map<string, string>>();
       (customAnswers || []).forEach(ans => {
@@ -328,7 +341,7 @@ const DashboardPage = () => {
         answersByApplicant.get(ans.applicant_id)!.set(ans.question_id, ans.answer || "");
       });
 
-      const rows = filtered.map(a => ({
+      const rows = fullApplicants.map(a => ({
         [t("dash.name")]: a.full_name,
         [t("field.email")]: a.email,
         [t("field.phone")]: a.phone,
@@ -605,18 +618,21 @@ const DashboardPage = () => {
   // Export / advanced-filter / duplicate-scan all need the *complete* dataset to be correct —
   // lock them out while a background fetch is still streaming in the rest of the rows.
   const dataStreaming = applicantsLoading || (applicantsLoadProgress.total > 0 && applicantsLoadProgress.loaded < applicantsLoadProgress.total);
+  // While the list is still streaming in, the stat cards use exact counts
+  // from the database instead of the partial in-memory list.
+  const { data: serverStats } = useApplicantStatsQuery(dataStreaming);
   const notifyStillLoading = () => toast.info(lang === "ar"
     ? "انتظر اكتمال تحميل كل بيانات المتقدمين لاستخدام هذه الميزة"
     : "Wait for all applicants data to finish loading to use this feature");
 
-  const searchStatusFiltered = useMemo(() => activeApplicants.filter(a => {
+  const searchStatusFiltered: ApplicantListItem[] = useMemo(() => activeApplicants.filter(a => {
     const matchSearch = a.full_name.toLowerCase().includes(searchTermDebounced.toLowerCase()) ||
       (a.desired_position || "").toLowerCase().includes(searchTermDebounced.toLowerCase());
     const matchStatus = filterStatus === "all" || a.status === filterStatus;
     return matchSearch && matchStatus;
   }), [activeApplicants, searchTermDebounced, filterStatus]);
 
-  const filtered = useMemo(() => applyAdvancedFilters(
+  const filtered: ApplicantListItem[] = useMemo(() => applyAdvancedFilters(
     searchStatusFiltered,
     advFilters,
     aiSelectedIds,
@@ -681,11 +697,11 @@ const DashboardPage = () => {
   }, [activeApplicants, lang]);
 
   const stats = useMemo(() => [
-    { label: t("dash.totalApplicants"), value: activeApplicants.length, icon: Users, color: "text-blue-500", bg: "bg-blue-500/10" },
-    { label: t("dash.newApplicants"), value: activeApplicants.filter(a => a.status === "new").length, icon: UserPlus, color: "text-yellow-500", bg: "bg-yellow-500/10" },
-    { label: t("dash.inInterview"), value: activeApplicants.filter(a => ["phone_interview", "in_person_interview"].includes(a.status)).length, icon: Phone, color: "text-purple-500", bg: "bg-purple-500/10" },
-    { label: t("dash.hired"), value: activeApplicants.filter(a => a.status === "hired").length, icon: CheckCircle2, color: "text-green-500", bg: "bg-green-500/10" },
-  ], [activeApplicants, lang]);
+    { label: t("dash.totalApplicants"), value: dataStreaming && serverStats ? serverStats.total : activeApplicants.length, icon: Users, color: "text-blue-500", bg: "bg-blue-500/10" },
+    { label: t("dash.newApplicants"), value: dataStreaming && serverStats ? serverStats.new : activeApplicants.filter(a => a.status === "new").length, icon: UserPlus, color: "text-yellow-500", bg: "bg-yellow-500/10" },
+    { label: t("dash.inInterview"), value: dataStreaming && serverStats ? serverStats.interview : activeApplicants.filter(a => ["phone_interview", "in_person_interview"].includes(a.status)).length, icon: Phone, color: "text-purple-500", bg: "bg-purple-500/10" },
+    { label: t("dash.hired"), value: dataStreaming && serverStats ? serverStats.hired : activeApplicants.filter(a => a.status === "hired").length, icon: CheckCircle2, color: "text-green-500", bg: "bg-green-500/10" },
+  ], [activeApplicants, lang, dataStreaming, serverStats]);
 
   // Search filters for Jobs / Users / Projects tabs
   const filteredJobs = jobs.filter(job => {
@@ -1613,29 +1629,29 @@ const DashboardPage = () => {
       {/* Applicant Detail Dialog */}
       <Dialog open={!!selectedApplicant} onOpenChange={() => setSelectedApplicant(null)}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto" dir={dir}>
-          {selectedApplicant && (
+          {viewApplicant && (
             <>
-              <DialogHeader><DialogTitle className="text-xl">{selectedApplicant.full_name}</DialogTitle></DialogHeader>
+              <DialogHeader><DialogTitle className="text-xl">{viewApplicant.full_name}</DialogTitle></DialogHeader>
               <div className="space-y-6">
                 <div className="space-y-2">
                   <label className="text-sm font-medium">{t("dash.updateStatus")}</label>
-                  <Select value={selectedApplicant.status} onValueChange={(v) => updateStatus(selectedApplicant.id, v as ApplicantStatus)}>
+                  <Select value={viewApplicant.status} onValueChange={(v) => updateStatus(viewApplicant.id, v as ApplicantStatus)}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>{STATUSES.map(s => <SelectItem key={s} value={s}>{t(`status.${s}`)}</SelectItem>)}</SelectContent>
                   </Select>
                   <div className="flex flex-wrap gap-2">
-                    {(STATUSES_WITH_EMAIL as string[]).includes(selectedApplicant.status) && selectedApplicant.email && (
+                    {(STATUSES_WITH_EMAIL as string[]).includes(viewApplicant.status) && viewApplicant.email && (
                       <Button
                         variant="outline"
                         size="sm"
                         className="gap-2"
-                        onClick={() => setEmailDialog({ applicantId: selectedApplicant.id, status: selectedApplicant.status as ApplicantEmailStatus })}
+                        onClick={() => setEmailDialog({ applicantId: viewApplicant.id, status: viewApplicant.status as ApplicantEmailStatus })}
                       >
                         <Mail className="w-4 h-4" />
                         {lang === "ar" ? "إرسال إيميل للمرشح" : "Send email to candidate"}
                       </Button>
                     )}
-                    {selectedApplicant.phone && (
+                    {viewApplicant.phone && (
                       <Button variant="outline" size="sm" className="gap-2" onClick={() => setScreeningDialogOpen(true)}>
                         <PhoneCall className="w-4 h-4" />
                         {lang === "ar" ? "تقييم مكالمة هاتفية" : "Phone screening"}
@@ -1645,30 +1661,30 @@ const DashboardPage = () => {
                 </div>
                 <div className="grid grid-cols-2 gap-3 text-sm">
                   {([
-                    ["field.email", selectedApplicant.email],
-                    ["field.phone", selectedApplicant.phone],
-                    ["field.gender", selectedApplicant.gender],
-                    ["field.nationality", selectedApplicant.nationality],
-                    ["field.birthDate", selectedApplicant.birth_date],
-                    ["field.maritalStatus", selectedApplicant.marital_status],
-                    ["field.currentCity", selectedApplicant.current_city],
-                    ["field.hasTransport", selectedApplicant.has_transport],
-                    ["field.jobType", selectedApplicant.job_type],
-                    ["field.educationLevel", selectedApplicant.education_level],
-                    ["field.major", selectedApplicant.major],
-                    ["field.university", selectedApplicant.university],
-                    ["field.graduationYear", selectedApplicant.graduation_year],
-                    ["field.gpa", selectedApplicant.gpa],
-                    ["field.yearsExperience", selectedApplicant.years_experience],
-                    ["field.currentlyEmployed", selectedApplicant.currently_employed],
-                    ["field.currentTitle", selectedApplicant.current_title],
-                    ["field.arabicLevel", selectedApplicant.arabic_level],
-                    ["field.englishLevel", selectedApplicant.english_level],
-                    ["field.otherLanguage", selectedApplicant.other_language],
-                    ["field.currentSalary", selectedApplicant.current_salary],
-                    ["field.expectedSalary", selectedApplicant.expected_salary],
-                    ["field.availableDate", selectedApplicant.available_date],
-                    ["field.hearAbout", selectedApplicant.hear_about],
+                    ["field.email", viewApplicant.email],
+                    ["field.phone", viewApplicant.phone],
+                    ["field.gender", viewApplicant.gender],
+                    ["field.nationality", viewApplicant.nationality],
+                    ["field.birthDate", viewApplicant.birth_date],
+                    ["field.maritalStatus", viewApplicant.marital_status],
+                    ["field.currentCity", viewApplicant.current_city],
+                    ["field.hasTransport", viewApplicant.has_transport],
+                    ["field.jobType", viewApplicant.job_type],
+                    ["field.educationLevel", viewApplicant.education_level],
+                    ["field.major", viewApplicant.major],
+                    ["field.university", viewApplicant.university],
+                    ["field.graduationYear", viewApplicant.graduation_year],
+                    ["field.gpa", viewApplicant.gpa],
+                    ["field.yearsExperience", viewApplicant.years_experience],
+                    ["field.currentlyEmployed", viewApplicant.currently_employed],
+                    ["field.currentTitle", viewApplicant.current_title],
+                    ["field.arabicLevel", viewApplicant.arabic_level],
+                    ["field.englishLevel", viewApplicant.english_level],
+                    ["field.otherLanguage", viewApplicant.other_language],
+                    ["field.currentSalary", viewApplicant.current_salary],
+                    ["field.expectedSalary", viewApplicant.expected_salary],
+                    ["field.availableDate", viewApplicant.available_date],
+                    ["field.hearAbout", viewApplicant.hear_about],
                     ["field.facilityManagementExp", (selectedApplicant as any).facility_management_exp],
                   ] as [string, string | null][]).filter(([, val]) => val).map(([key, val]) => (
                     <div key={key} className="border border-border rounded-lg p-2">
@@ -1678,11 +1694,11 @@ const DashboardPage = () => {
                   ))}
                 </div>
 
-                {selectedApplicant.linkedin && (
+                {viewApplicant.linkedin && (
                   <div className="border border-border rounded-lg p-2">
                     <p className="text-muted-foreground text-xs">{t("field.linkedin")}</p>
                     {(() => {
-                      const url = selectedApplicant.linkedin || "";
+                      const url = viewApplicant.linkedin || "";
                       const safe = /^https?:\/\//i.test(url);
                       return safe ? (
                         <a href={url} target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline text-sm">{url}</a>
@@ -1693,24 +1709,24 @@ const DashboardPage = () => {
                   </div>
                 )}
 
-                {selectedApplicant.self_summary && (
+                {viewApplicant.self_summary && (
                   <div className="border border-border rounded-lg p-3">
                     <p className="text-muted-foreground text-xs mb-1">{t("field.selfSummary")}</p>
-                    <p className="text-sm">{selectedApplicant.self_summary}</p>
+                    <p className="text-sm">{viewApplicant.self_summary}</p>
                   </div>
                 )}
 
-                {selectedApplicant.current_tasks && (
+                {viewApplicant.current_tasks && (
                   <div className="border border-border rounded-lg p-3">
                     <p className="text-muted-foreground text-xs mb-1">{t("field.currentTasks")}</p>
-                    <p className="text-sm">{selectedApplicant.current_tasks}</p>
+                    <p className="text-sm">{viewApplicant.current_tasks}</p>
                   </div>
                 )}
 
-                {selectedApplicant.other_experience && (
+                {viewApplicant.other_experience && (
                   <div className="border border-border rounded-lg p-3">
                     <p className="text-muted-foreground text-xs mb-1">{t("field.otherExperience")}</p>
-                    <p className="text-sm">{selectedApplicant.other_experience}</p>
+                    <p className="text-sm">{viewApplicant.other_experience}</p>
                   </div>
                 )}
 
@@ -1733,11 +1749,11 @@ const DashboardPage = () => {
                   <label className="text-sm font-medium flex items-center gap-2"><FileText className="w-4 h-4" />{t("dash.attachments")}</label>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {([
-                      ["field.resume", selectedApplicant.resume_url],
-                      ["field.degreeCopy", selectedApplicant.degree_url],
-                      ["field.experienceCert", selectedApplicant.experience_cert_url],
-                      ["field.trainingCerts", selectedApplicant.training_certs_url],
-                      ["field.otherDocs", selectedApplicant.other_docs_url],
+                      ["field.resume", viewApplicant.resume_url],
+                      ["field.degreeCopy", viewApplicant.degree_url],
+                      ["field.experienceCert", viewApplicant.experience_cert_url],
+                      ["field.trainingCerts", viewApplicant.training_certs_url],
+                      ["field.otherDocs", viewApplicant.other_docs_url],
                     ] as [string, string | null][]).filter(([, val]) => val).map(([key, val]) => (
                       <button key={key} onClick={async () => {
                         const v = (val || "").trim();
@@ -1750,7 +1766,7 @@ const DashboardPage = () => {
                         <span className="truncate">{t(key)}</span>
                       </button>
                     ))}
-                    {![selectedApplicant.resume_url, selectedApplicant.degree_url, selectedApplicant.experience_cert_url, selectedApplicant.training_certs_url, selectedApplicant.other_docs_url].some(Boolean) && (
+                    {![viewApplicant.resume_url, viewApplicant.degree_url, viewApplicant.experience_cert_url, viewApplicant.training_certs_url, viewApplicant.other_docs_url].some(Boolean) && (
                       <p className="text-muted-foreground text-xs col-span-2">{t("dash.noAttachments")}</p>
                     )}
                   </div>
@@ -1759,21 +1775,21 @@ const DashboardPage = () => {
                 <div className="space-y-2">
                   <label className="text-sm font-medium">{t("dash.notes")}</label>
                   <Textarea value={editNotes} onChange={e => setEditNotes(e.target.value)} rows={3} />
-                  <Button size="sm" onClick={() => saveNotes(selectedApplicant.id)} className="gradient-accent text-accent-foreground">{t("dash.saveNotes")}</Button>
-                  {!selectedApplicant.is_archived ? (
-                    <Button size="sm" variant="outline" className="gap-1 text-destructive border-destructive/30" onClick={() => archiveApplicant(selectedApplicant.id)}>
+                  <Button size="sm" onClick={() => saveNotes(viewApplicant.id)} className="gradient-accent text-accent-foreground">{t("dash.saveNotes")}</Button>
+                  {!viewApplicant.is_archived ? (
+                    <Button size="sm" variant="outline" className="gap-1 text-destructive border-destructive/30" onClick={() => archiveApplicant(viewApplicant.id)}>
                       <Archive className="w-4 h-4" />{lang === "ar" ? "أرشفة" : "Archive"}
                     </Button>
                   ) : (
-                    <Button size="sm" variant="outline" className="gap-1 text-primary" onClick={() => restoreApplicant(selectedApplicant.id)}>
+                    <Button size="sm" variant="outline" className="gap-1 text-primary" onClick={() => restoreApplicant(viewApplicant.id)}>
                       <RotateCcw className="w-4 h-4" />{lang === "ar" ? "استعادة" : "Restore"}
                     </Button>
                   )}
                 </div>
 
-                <ApplicantResumeExtractionPanel lang={lang} applicantId={selectedApplicant.id} applicant={selectedApplicant} />
+                <ApplicantResumeExtractionPanel lang={lang} applicantId={viewApplicant.id} applicant={selectedApplicant} />
 
-                <ApplicantEmailHistory applicantId={selectedApplicant.id} />
+                <ApplicantEmailHistory applicantId={viewApplicant.id} />
               </div>
             </>
           )}

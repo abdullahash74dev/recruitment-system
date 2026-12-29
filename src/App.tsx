@@ -43,7 +43,9 @@ import { DeletePinProvider } from "@/components/DeletePinDialog";
 
 // App version used to invalidate the persisted cache on deploy, so a stale
 // shape never survives a release (bump alongside meaningful schema changes).
-const CACHE_BUSTER = "v1";
+// v2: applicant list rows became lean (APPLICANT_LIST_COLUMNS); drop the
+// heavy full-row cache saved by earlier versions.
+const CACHE_BUSTER = "v2";
 
 // IndexedDB persister — no size limit (unlike localStorage's 5 MB cap),
 // async so large cache writes never block the main thread.

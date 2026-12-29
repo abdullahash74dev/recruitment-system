@@ -11,6 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Sparkles, SlidersHorizontal, X, Loader2, TrendingUp, Users, MapPin, GraduationCap, Briefcase, Download, FileArchive, ChevronDown, Check, Save, History, Trash2, Link2 } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { supabase } from "@/integrations/supabase/client";
+import { fetchApplicantsByIds } from "@/hooks/queries/useApplicants";
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
 import JSZip from "jszip";
@@ -273,7 +274,12 @@ export default function ApplicantsAdvancedFilters({
     }
     setAiLoading(true);
     try {
-      // Send only the fields needed (keep payload small)
+      // The list is lean: fetch the free-text fields the AI ranks on for
+      // exactly these applicants, then send only the fields needed.
+      const textById = new Map(
+        (await fetchApplicantsByIds(applicants.map((a) => a.id), "id, self_summary, current_tasks, other_experience"))
+          .map((t) => [t.id, t]),
+      );
       const slim = applicants.map((a) => ({
         id: a.id,
         full_name: a.full_name,
@@ -295,9 +301,9 @@ export default function ApplicantsAdvancedFilters({
         has_transport: a.has_transport,
         current_salary: a.current_salary,
         expected_salary: a.expected_salary,
-        self_summary: a.self_summary,
-        current_tasks: a.current_tasks,
-        other_experience: a.other_experience,
+        self_summary: textById.get(a.id)?.self_summary ?? null,
+        current_tasks: textById.get(a.id)?.current_tasks ?? null,
+        other_experience: textById.get(a.id)?.other_experience ?? null,
         status: a.status,
       }));
       const { data, error } = await supabase.functions.invoke("filter-applicants-ai", {
@@ -388,12 +394,22 @@ export default function ApplicantsAdvancedFilters({
     return row;
   };
 
-  const exportFiltered = (format: "xlsx" | "csv") => {
-    const filtered = applyAdvancedFilters(applicants, filters, aiSelectedIds);
-    if (filtered.length === 0) {
+  const exportFiltered = async (format: "xlsx" | "csv") => {
+    const matches = applyAdvancedFilters(applicants, filters, aiSelectedIds);
+    if (matches.length === 0) {
       toast.error(lang === "ar" ? "لا توجد نتائج للتصدير" : "No results to export");
       return;
     }
+    // The in-memory list is lean; fetch every field for the matches only.
+    const tId = toast.loading(lang === "ar" ? `جاري تجهيز ${matches.length} سجل...` : `Preparing ${matches.length} records...`);
+    let filtered: any[];
+    try {
+      filtered = await fetchApplicantsByIds(matches.map((a) => a.id));
+    } catch (e) {
+      toast.error(lang === "ar" ? "تعذر تحميل البيانات للتصدير" : "Could not load data for export", { id: tId });
+      return;
+    }
+    toast.dismiss(tId);
     const scoreMap = new Map<string, { score: number; reason: string }>();
     aiResult?.matched.forEach((m) => scoreMap.set(m.id, { score: m.score, reason: m.reason }));
     const rows = filtered.map((a) => buildExportRow(a, scoreMap.get(a.id)));
@@ -451,14 +467,16 @@ export default function ApplicantsAdvancedFilters({
   };
 
   const exportZipWithFiles = async () => {
-    const filtered = applyAdvancedFilters(applicants, filters, aiSelectedIds);
-    if (filtered.length === 0) {
+    const matches = applyAdvancedFilters(applicants, filters, aiSelectedIds);
+    if (matches.length === 0) {
       toast.error(lang === "ar" ? "لا توجد نتائج للتصدير" : "No results to export");
       return;
     }
     setZipLoading(true);
-    const tId = toast.loading(lang === "ar" ? `جاري تجهيز ${filtered.length} ملف...` : `Preparing ${filtered.length} files...`);
+    const tId = toast.loading(lang === "ar" ? `جاري تجهيز ${matches.length} ملف...` : `Preparing ${matches.length} files...`);
     try {
+      // Full records (document links included) for the matches only.
+      const filtered: any[] = await fetchApplicantsByIds(matches.map((a) => a.id));
       const zip = new JSZip();
       const scoreMap = new Map<string, { score: number; reason: string }>();
       aiResult?.matched.forEach((m) => scoreMap.set(m.id, { score: m.score, reason: m.reason }));
